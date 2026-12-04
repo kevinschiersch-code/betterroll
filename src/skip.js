@@ -59,6 +59,8 @@
     recLine(null, msg);
     try { chrome.runtime.sendMessage({ type: "crlf-error", where: "Folgenende", msg }).catch(() => {}); } catch (e) { /* Add-on neu geladen */ }
   };
+  // Adresse hat sich seit der zuletzt beobachteten Folge geändert (Crunchyroll hat selbst weitergeschaltet)
+  const switched = () => !!episode && episode.split("|")[0] !== location.href;
   const handled = (t) => seen.some((x) => t >= x.start - 3 && t <= x.end + 3);
 
   // Schalter lesen (Hauptschalter und autoSkip)
@@ -83,6 +85,8 @@
       const v = e.target;
       if (!(v instanceof HTMLVideoElement) || own(v)) return;
       if (type === "playing" || type === "pause" || type === "ended" || type === "emptied") arm();
+      // „ended“/„pause“ der alten Folge, nachdem Crunchyroll schon selbst zur nächsten gewechselt hat: nicht weiterschalten
+      if ((type === "ended" || type === "pause") && switched()) { recEvent(v, type); return recLine(v, `${type} nach Folgenwechsel durch Crunchyroll: nichts tun`); }
       if (type === "ended" && !rec && v.duration > 60) recStart(v, "Folgenende");
       recEvent(v, type);
       if (type === "seeking" && v.duration > 60 && v.duration - v.currentTime < 300 && v.currentTime - lastT > 30 && epAt && Date.now() - epAt > 10e3) jumped = true;
@@ -140,6 +144,9 @@
   function finished(v, why) {
     if (!on || !(v.duration > 60)) return;
     if (window.top === window && !/\/watch\//.test(location.pathname)) return;
+    // Crunchyroll hat schon selbst zur nächsten Folge gewechselt (andere Adresse): das Ereignis gehört zum Wechsel,
+    // nicht zum Ende der neuen Folge (sonst würde die neue Folge gleich mit übersprungen)
+    if (switched()) { recLine(v, `schon gewechselt (${why || "Ende"}): nichts tun`); return watch(v); }
     watch(v);
     if (doneEp === episode) return;
     doneEp = episode;
@@ -149,10 +156,19 @@
   // Ablauf: Leiste wecken, Knopf drücken; nach 3 s noch dieselbe Folge am Ende: zweiter Versuch mit echten
   // Mausereignissen, dann Link oder Katalog-Adresse. Eigenes Eingreifen (Maus/Taste) beendet den Ablauf.
   function advance(v, n, why) {
-    const href = location.href, ep = episode, started = Date.now(), t0 = v.currentTime;
+    const href = location.href, ep = episode, started = Date.now(), t0 = v.currentTime, d0 = v.duration;
+    // schon weiter: andere Adresse, oder der Player zeigt schon eine andere Folge (Crunchyroll schaltet selbst weiter,
+    // Länge anders bzw. Zeit wieder am Anfang), dann nicht noch einmal „Nächste Folge“ drücken
+    const moved = () => {
+      if (location.href !== href || episode !== ep || !on) return true;
+      if (!(d0 > 60) || !v.isConnected || v.ended) return false;
+      if (Math.abs(v.duration - d0) < 1 && v.currentTime > t0 - 5) return false;
+      recLine(v, `Player zeigt schon eine andere Folge (${ft(v.currentTime)}/${ft(v.duration)}): kein weiterer Schritt`);
+      return true;
+    };
     wake(v);
     setTimeout(async () => {
-      if (location.href !== href || episode !== ep || !on) return; // schon weiter
+      if (moved()) return;
       const pre = n ? `${n + 1}. Versuch` : why;
       const btn = n < 2 ? nextButton() : null;
       if (btn) {
@@ -167,12 +183,12 @@
         return;
       } else {
         const to = await nextUrl();
-        if (location.href !== href || episode !== ep) return;
+        if (moved()) return;
         if (to) { note(`${pre}: ${to.how} geöffnet`); return go(to.url); }
         if (n >= 1) { if (rec) rec.bad = true; return note(`${pre}: keine nächste Folge gefunden (${scan()})`); }
       }
       setTimeout(() => {
-        if (location.href !== href || episode !== ep || userAt > started) return;
+        if (userAt > started || moved()) return;
         const still = v.ended || v.paused || Math.abs(v.currentTime - t0) < 0.5 || v.duration - v.currentTime < 2;
         if (v.isConnected && still) advance(v, n + 1, why);
       }, n ? TRY_MS / 2 : TRY_MS); // nach dem 2. Knopfdruck schneller zur Adresse
@@ -375,12 +391,12 @@
   let rescueTimer = 0;
   function rescue(v, since) {
     clearInterval(rescueTimer);
-    const ep = episode;
+    const ep = episode, href = location.href;
     let pos = v.currentTime, still = since, step = 0, moving = 0;
     const stop = () => { clearInterval(rescueTimer); rescueTimer = 0; };
     rescueTimer = setInterval(() => {
       const now = Date.now(), t = v.currentTime, d = v.duration;
-      if (episode !== ep || doneEp === ep || !v.isConnected || !on || userAt > since || now - since > 90e3) return stop();
+      if (episode !== ep || location.href !== href || doneEp === ep || !v.isConnected || !on || userAt > since || now - since > 90e3) return stop();
       if (v.seeking) { still = now; return; }
       if (Math.abs(t - pos) > 0.02) { pos = t; still = now; if (!v.paused && ++moving >= 4) stop(); return; }
       moving = 0;

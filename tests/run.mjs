@@ -751,6 +751,26 @@ const browser = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-b
   const atLast = await page.evaluate("__next");
   ok("Abspann übersprungen, Teaser danach läuft weiter", teaser[0] === 1 && teaser[1] === 0, JSON.stringify(teaser));
   ok("Nach dem Teaser in der letzten Sekunde zur nächsten Folge", atLast === 1, `${atLast}x`);
+  // Crunchyroll schaltet selbst weiter (Autoplay): danach kein zusätzliches „Nächste Folge“ (sonst 2 Folgen übersprungen)
+  const autoPage = async () => { await page.goto(BASE + "/de/watch/CCC333/folge-3"); await page.evaluate(() => { const v = document.getElementById("v"), b = document.getElementById("ab"); let pos = 1330, dur = 1420;
+    Object.defineProperty(v, "duration", { get: () => dur });
+    Object.defineProperty(v, "currentTime", { get: () => pos, set: (x) => { pos = x; v.dispatchEvent(new Event("seeking")); } });
+    b.onclick = () => { __ab++; b.style.display = "none"; v.currentTime = 1415; };
+    window.__set = (x) => { pos = x; };
+    window.__cr = (url) => { if (url) history.pushState({}, "", url); pos = 0; dur = 1380; }; // nächste Folge im selben Player
+    b.style.display = "block"; return v.play(); }); };
+  await autoPage();
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => { __cr("/de/watch/JJJ000/folge-4"); const v = document.getElementById("v"); v.pause(); v.dispatchEvent(new Event("ended")); });
+  await page.waitForTimeout(4000);
+  const auto1 = await page.evaluate("[__ab, __next]");
+  ok("Crunchyroll schaltet selbst weiter (neue Adresse): kein zusätzlicher Knopfdruck", auto1[0] === 1 && auto1[1] === 0, JSON.stringify(auto1));
+  await autoPage();
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => { __set(1419.5); setTimeout(() => __cr(""), 150); }); // Player wechselt, Adresse noch nicht
+  await page.waitForTimeout(4000);
+  const auto2 = await page.evaluate("[__ab, __next]");
+  ok("Crunchyroll schaltet selbst weiter (Player schon neue Folge): kein Knopfdruck", auto2[0] === 1 && auto2[1] === 0, JSON.stringify(auto2));
   // nach dem Abspann-Sprung steht der Player, Anstoßen löst ihn: Teaser läuft, keine nächste Folge
   await outroPage("nudge");
   await page.waitForTimeout(7000);
