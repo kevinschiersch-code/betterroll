@@ -317,6 +317,20 @@ const browser = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-b
   ok("Frühe Vorschau mit Daten der Seite ergänzt ohne Verschieben", early2.same && early2.btn === "Fortsetzen" && early2.thumb
     && samePos2(early1.title, early2.title) && samePos2(early1.ep, early2.ep) && samePos2(early1.desc, early2.desc) && early1.h === early2.h, JSON.stringify({ early1, early2 }));
   await page.evaluate(() => { crlfPeekClose(); document.querySelector(".test-pop2").remove(); });
+  // nur drüberfahren (Maus ruht nie 0,15 s auf einer Karte): keine Vorschau
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(300);
+  const sweep = page.locator(".crlf-item:visible");
+  let sweptOpen = false;
+  for (let i = 0; i < 6; i++) {
+    const b = await sweep.nth(i).boundingBox();
+    if (!b) continue;
+    await page.mouse.move(b.x + 4, b.y + b.height / 2);
+    for (let k = 1; k <= 4; k++) { await page.waitForTimeout(25); await page.mouse.move(b.x + 4 + k * 12, b.y + b.height / 2); }
+    sweptOpen = sweptOpen || await page.evaluate(() => !!crlfPeekEl);
+  }
+  await page.mouse.move(5, 5);
+  ok("Vorschau: beim bloßen Drüberfahren keine Vorschau (0,15 s Ruhe nötig)", !sweptOpen, String(sweptOpen));
 
   // zweites Überfahren, auch nach dem Neuladen: Beschreibung und Knöpfe sofort aus dem Zwischenspeicher
   const again = async () => {
@@ -470,6 +484,8 @@ const browser = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-b
       ep("EB7", 7, now - 4 * H, "Anime B", "GB", "SB1", "ja-JP", "Season 1"),
       // Anime C: letzte Folge vor einer Woche (+2 Std.) -> diese Woche geschätzt
       ep("EC5", 5, now - 7 * D + 2 * H, "Anime C", "GC", "SC", "ja-JP", "Anime C"),
+      // Anime K: letzte Folge vor einer Woche (−2 Std.) -> geschätzte Folge schon fällig, aber noch nicht da
+      ep("EK12", 12, now - 7 * D - 2 * H, "Anime K", "GK", "SK", "ja-JP", "Anime K"),
       // Anime G: Folge 12 vor zwei Wochen, Folge 13 blieb letzte Woche aus -> beendet, keine Schätzung mehr
       ep("EG12", 12, now - 14 * D + 2 * H, "Anime G", "GG", "SG", "ja-JP", "Anime G"),
       // Anime H: letzte Folge vor einer Woche, Katalog meldet die Staffel als fertig -> keine Schätzung
@@ -528,6 +544,8 @@ const browser = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-b
   ok("Eigener Kalender: Staffelnamen wie bei Crunchyroll (Serie davor, N aus „Staffel N“)", !inWeek(now - 5 * H)
     || (st.cards.some((c) => c.t === "Anime F Season 1 Part 3 (Italian Dub)") && st.cards.some((c) => c.t === "Anime E Staffel 2")), JSON.stringify(st.cards.map((c) => c.t)));
   ok("Eigener Kalender: kommende Folge aus der Vorwoche geschätzt", !inWeek(now + 2 * H) || st.cards.some((c) => c.soon && c.t === "Anime C" && c.ep.includes("6")), JSON.stringify(st.cards.map((c) => c.t + " " + c.ep + (c.soon ? " ~" : ""))));
+  ok("Eigener Kalender: fällige, noch fehlende Folge als „noch nicht erschienen“", !inWeek(now - 2 * H)
+    || st.cards.some((c) => c.soon && c.t === "Anime K" && /13/.test(c.ep) && /noch nicht erschienen/.test(c.ep)), JSON.stringify(st.cards.map((c) => c.t + " " + c.ep + (c.soon ? " ~" : ""))));
   ok("Eigener Kalender: beendete Staffel ohne Schätzung (Folge ausgeblieben / Katalog fertig)", !st.cards.some((c) => c.soon && /Anime [GH]/.test(c.t)),
     JSON.stringify(st.cards.map((c) => c.t + " " + c.ep + (c.soon ? " ~" : ""))));
   ok("Eigener Kalender: BetterRoll-Knöpfe an allen Karten", st.cards.length > 0 && st.cards.every((c) => c.btns), `${st.cards.length} Karten`);

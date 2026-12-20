@@ -474,11 +474,15 @@ function crlfPeekRemember(panel) {
 
 // Vorschau schon beim Überfahren aus der Karte zeigen, statt auf die (verzögerte) Vorschau der Seite zu warten.
 // Beschreibung kommt von der Serienseite (vorgeladen); Knöpfe/Folgenbild ergänzt crlfPeekUpgrade, sobald die Seite sie liefert.
-let crlfEarlyT = 0, crlfEarlyCard = null;
-function crlfPeekEarly(card) {
-  if (card === crlfEarlyCard || (crlfPeekEl && crlfPeekCard === card)) return; // läuft schon bzw. ist schon offen
+// Sie erscheint erst, wenn die Maus 0,15 s auf der Karte ruht (Nutzerwunsch): beim Drüberfahren springt sonst jede
+// gestreifte Karte kurz auf. Bewegt sich die Maus auf der Karte weiter, beginnt die Wartezeit neu.
+const CRLF_PEEK_REST = 150;
+let crlfEarlyT = 0, crlfEarlyCard = null, crlfEarlyAt = null;
+function crlfPeekEarly(card, again) {
+  if ((!again && card === crlfEarlyCard) || (crlfPeekEl && crlfPeekCard === card)) return; // läuft schon bzw. ist schon offen
   clearTimeout(crlfEarlyT);
   crlfEarlyCard = card;
+  crlfEarlyAt = { x: crlfMouse.x, y: crlfMouse.y };
   crlfEarlyT = setTimeout(async () => {
     crlfEarlyCard = null;
     if (crlfHoverCard !== card || !card.isConnected || !crlfWithin(card, 2) || (crlfPeekEl && crlfPeekCard === card)) return;
@@ -529,8 +533,14 @@ function crlfPeekEarly(card) {
     crlfPeekSrc = null;
     crlfLastPeek = { name: d.name, card };
     crlfPeekBuild(d, `early|${d.name}`);
-  }, 180);
+  }, CRLF_PEEK_REST);
 }
+addEventListener("mousemove", (e) => {
+  const p = crlfEarlyAt;
+  if (!crlfEarlyCard || crlfTouch || !p || Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) return;
+  crlfMouse.x = e.clientX; crlfMouse.y = e.clientY;
+  crlfPeekEarly(crlfEarlyCard, true);
+}, { capture: true, passive: true });
 
 // Vorschau-Daten direkt aus einer Kalenderkarte (Handy: die Seite zeigt ohne Maus keine eigene Vorschau)
 function crlfPeekFromCard(card) {
