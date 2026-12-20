@@ -97,6 +97,7 @@ html.crlf-themed .js-release:hover {
   transform: translateY(-2px);
   border-color: rgba(var(--crlf-acc-rgb), 0.55) !important;
   box-shadow: var(--crlf-shadow-hover) !important;
+  transition-delay: 0.15s; /* erst anheben, wenn die Maus kurz bleibt; beim Verlassen sofort zurück */
 }
 html.crlf-themed article.release *,
 html.crlf-themed .js-release * { border-color: var(--crlf-border) !important; }

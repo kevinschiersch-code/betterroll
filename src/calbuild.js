@@ -35,8 +35,8 @@
     "vi-VN": "Vietnamese", "pl-PL": "Polish", "tr-TR": "Turkish", "ca-ES": "Catalan" };
   const de = !loc || /^de/i.test(loc);
   const L = de
-    ? { title: "Release-Kalender", prev: "‹ Vorherige Woche", next: "Nächste Woche ›", load: "Kalender wird geladen …", err: "Kalender konnte nicht geladen werden", retry: "Erneut versuchen", ep: "Folge", avail: "Verfügbar", soon: "voraussichtlich", reload: "↻ Neu laden", stamp: "Stand" }
-    : { title: "Release Calendar", prev: "‹ Previous week", next: "Next week ›", load: "Loading calendar …", err: "Could not load the calendar", retry: "Try again", ep: "Episode", avail: "Available", soon: "expected", reload: "↻ Reload", stamp: "As of" };
+    ? { title: "Release-Kalender", prev: "‹ Vorherige Woche", next: "Nächste Woche ›", load: "Kalender wird geladen …", err: "Kalender konnte nicht geladen werden", retry: "Erneut versuchen", ep: "Folge", avail: "Verfügbar", soon: "voraussichtlich", late: "noch nicht erschienen", reload: "↻ Neu laden", stamp: "Stand" }
+    : { title: "Release Calendar", prev: "‹ Previous week", next: "Next week ›", load: "Loading calendar …", err: "Could not load the calendar", retry: "Try again", ep: "Episode", avail: "Available", soon: "expected", late: "not out yet", reload: "↻ Reload", stamp: "As of" };
   const path = (p) => `/${loc ? loc + "/" : ""}${p}`;
 
   // Woche: Montag bis Sonntag um das Datum aus ?date= (sonst heute), Ortszeit
@@ -284,7 +284,7 @@
           "data-crlf-last-href": it.last && it.last.id ? path(`watch/${it.last.id}${it.last.slug ? "/" + it.last.slug : ""}`) : null },
           el("time", { class: "available-time", datetime: when.toISOString() }, fmtTime.format(when)),
           el("div", { class: "season-name" }, el("a", { href: path(`series/${it.sid}${it.slug2 ? "/" + it.slug2 : ""}`) }, el("cite", { itemprop: "name" }, it.title))),
-          el("div", { class: "episode" }, el("a", { href: target, class: "crlf-eplink" }, epText), " ", el("span", {}, it.soon || it.d > Date.now() ? "" : L.avail)),
+          el("div", { class: "episode" }, el("a", { href: target, class: "crlf-eplink" }, epText), " ", el("span", {}, it.soon ? (it.d <= Date.now() ? L.late : "") : it.d > Date.now() ? "" : L.avail)),
           thumb && el("a", { href: target, class: "available-episode-link" }, thumb))));
       }
       week.append(el("section", { class: "day", "data-crlf-today": ymd(day) === ymd(new Date()) ? "" : null },
@@ -351,7 +351,8 @@
   function show(main, base) {
     const w = build(main, base);
     asked = w.ask;
-    const sig = w.items.map((i) => `${i.id}|${i.d}|${i.n}|${i.n2}|${i.soon ? 1 : 0}|${i.title}`).sort().join("\n");
+    const now = Date.now();
+    const sig = w.items.map((i) => `${i.id}|${i.d}|${i.n}|${i.n2}|${i.soon ? (i.d <= now ? 2 : 1) : 0}|${i.title}`).sort().join("\n");
     if (sig === shown && document.querySelector(".crlf-calweek")) { stamp(w.t); return; }
     shown = sig;
     render(w.items, w.t);
@@ -416,6 +417,10 @@
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "sync" && ch.active && ch.active.newValue === false) setTimeout(off, 300); });
   // crauth.js wird nach diesem Skript geladen: erst danach starten
   setTimeout(run, 0);
+  // Kalender bleibt offen: alle 10 Min. nachsehen (die laufende Woche holt run nach 30 Min. neu, abgelaufene Schätzungen
+  // fallen weg), beim Zurückkehren in den Tab sofort
+  setInterval(() => { if (!document.hidden) run(); }, 10 * 60e3);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) run(); });
   // Inhalt von robots.txt: der Browser legt dafür eigene head/body/pre hinter unseren an; die wieder entfernen.
   // (Kein window.stop(): danach zeichnete Chrome die Seite nie, requestAnimationFrame lief nicht.)
   const ownHead = document.head, ownBody = document.body;
